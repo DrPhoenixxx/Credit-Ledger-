@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0F172A">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Credit Ledger — Fast offline-first receivables & passbook PWA synced to Google Sheets.">
+  <title>Credit Ledger</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+
+    <!-- ==================== STICKY TOP HEADER ==================== -->
+    <header class="app-header">
+      <div class="header-left">
+        <img src="./icon.svg" alt="" class="header-logo" width="34" height="34">
+        <div class="header-brand">
+          <h1 class="header-title">Credit Ledger</h1>
+          <span class="header-subtitle" id="headerSubtitle">0 clients · 0 entries</span>
+        </div>
+      </div>
+      <div class="header-right">
+        <button type="button" class="sync-pill sync-pill--idle" id="syncPill" aria-label="Sync status">
+          <span class="sync-dot" id="syncDot"></span>
+          <span id="syncText">Sign In</span>
+        </button>
+        <button type="button" class="icon-btn" id="btnSettings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ================ CONDITIONAL UNSYNCED BANNER ================ -->
+    <button type="button" class="unsynced-banner hidden" id="unsyncedBanner">
+      <span class="unsynced-dot"></span>
+      <span id="unsyncedBannerText">Unsynced changes — Tap to Sync</span>
+    </button>
+
+    <!-- ==================== MAIN SCROLLABLE AREA ==================== -->
+    <main class="app-main" id="appMain">
+
+      <!-- ============================================================
+           TAB 1: ADD (Home, New Customer, Select Customer, Workspace)
+           ============================================================ -->
+      <section class="tab-panel active" id="tab-add" aria-label="Add">
+
+        <!-- 1A. Calm Opening Home View -->
+        <div class="subview active" id="add-view-home">
+          <div class="home-actions">
+            <button type="button" class="circle-action circle-action--primary" id="btnAddCreditLine">
+              <span class="circle-action-icon" aria-hidden="true">+</span>
+              <span class="circle-action-label">Add Credit Line</span>
+            </button>
+            <button type="button" class="circle-action circle-action--secondary" id="btnAddNewCustomer">
+              <span class="circle-action-icon" aria-hidden="true">+</span>
+              <span class="circle-action-label">Add New Customer</span>
+            </button>
+          </div>
+
+          <div class="card home-feed-card">
+            <div class="feed-section">
+              <div class="feed-section-header">
+                <h2 class="section-heading">Recent Entries</h2>
+                <span class="section-meta" id="homeRecentCount"></span>
+              </div>
+              <div class="feed-list" id="homeRecentList"></div>
+            </div>
+
+            <div class="feed-divider"></div>
+
+            <div class="feed-section">
+              <div class="feed-section-header">
+                <h2 class="section-heading">Most Used</h2>
+                <span class="section-meta" id="homeMostUsedCount"></span>
+              </div>
+              <div class="feed-list" id="homeMostUsedList"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 1B. New Customer View (With Optional Old Book Balance) -->
+        <div class="subview" id="add-view-new-customer">
+          <div class="subview-bar">
+            <button type="button" class="back-btn" id="btnBackFromNewCustomer" aria-label="Back">← Back</button>
+            <h2 class="subview-title">New Customer</h2>
+          </div>
+
+          <form class="card form-card" id="formNewCustomer" novalidate>
+            <div class="field-group">
+              <label class="field-label" for="ncName">Name / Company / Transport <span class="req">*</span></label>
+              <input type="text" id="ncName" class="input-lg" placeholder="e.g. Ramesh Transport or ಕನ್ನಡ ಹೆಸರು" autocomplete="off" required>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="ncPhone">Phone No</label>
+              <input type="text" id="ncPhone" class="input-lg input-mono" inputmode="numeric" pattern="[0-9]*" maxlength="12" placeholder="10-digit mobile number" autocomplete="off">
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="ncVillage">Village / Place</label>
+              <input type="text" id="ncVillage" class="input-lg" placeholder="e.g. Hiriyur, Yaraballi" autocomplete="off">
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="ncNote">Note</label>
+              <input type="text" id="ncNote" class="input-lg" placeholder="Optional reference or fleet note..." autocomplete="off">
+            </div>
+
+            <!-- Integrated Old Book Balance Box -->
+            <div class="opening-box">
+              <div class="opening-box-header">
+                <span class="badge badge--opening">Old Book Balance</span>
+                <span class="opening-hint">Optional — bring pending total from old diary</span>
+              </div>
+              <div class="opening-grid">
+                <div class="field-group field-group--compact">
+                  <label class="field-label" for="ncOpeningAmt">Pending Amount (₹)</label>
+                  <div class="rupee-input-wrap">
+                    <span class="rupee-prefix">₹</span>
+                    <input type="text" id="ncOpeningAmt" class="input-lg input-amount" inputmode="decimal" placeholder="0.00" autocomplete="off">
+                  </div>
+                </div>
+                <div class="field-group field-group--compact">
+                  <label class="field-label" for="ncOpeningDate">As of Date</label>
+                  <input type="date" id="ncOpeningDate" class="input-lg input-date">
+                </div>
+              </div>
+            </div>
+
+            <div class="form-error hidden" id="ncError" role="alert"></div>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn--primary btn--lg btn--full" id="btnSaveNewCustomer">Save Customer &amp; Open →</button>
+              <button type="button" class="btn btn--ghost btn--full" id="btnCancelNewCustomer">Cancel</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- 1C. Select Customer View (Two-Box Search: Name OR Phone) -->
+        <div class="subview" id="add-view-select-customer">
+          <div class="subview-bar">
+            <button type="button" class="back-btn" id="btnBackFromSelect" aria-label="Back">← Back</button>
+            <h2 class="subview-title">Add Credit Line</h2>
+          </div>
+
+          <div class="card search-box-card">
+            <div class="field-group field-group--compact">
+              <label class="field-label" for="selSearchName">Name / Company / Transport</label>
+              <input type="search" id="selSearchName" class="input-lg" placeholder="Type name, village, or vehicle no..." autocomplete="off">
+            </div>
+
+            <div class="or-divider"><span>or</span></div>
+
+            <div class="field-group field-group--compact">
+              <label class="field-label" for="selSearchPhone">Phone No</label>
+              <input type="text" id="selSearchPhone" class="input-lg input-mono" inputmode="numeric" pattern="[0-9]*" maxlength="12" placeholder="Search by digits (e.g. 9845...)" autocomplete="off">
+            </div>
+          </div>
+
+          <div class="card results-card">
+            <div class="feed-section-header">
+              <h3 class="section-heading">Search Results</h3>
+              <span class="section-meta" id="selResultsCount"></span>
+            </div>
+            <div class="results-list" id="selSearchResults"></div>
+          </div>
+        </div>
+
+        <!-- 1D. Customer Credit Line Workspace (Locked Info + Add/Ledger Folder Tabs) -->
+        <div class="subview" id="add-view-workspace">
+          <div class="subview-bar subview-bar--between">
+            <button type="button" class="back-btn" id="btnBackFromWorkspace" aria-label="Back">← Back</button>
+            <span class="workspace-tag">CREDIT LINE</span>
+            <button type="button" class="lock-pill-btn" id="btnWsEditClient" aria-label="Edit customer info">🔒 Edit Info</button>
+          </div>
+
+          <!-- Permanent Locked Customer Strip -->
+          <div class="locked-customer-bar">
+            <div class="locked-pill locked-pill--name">
+              <div class="locked-name" id="wsClientName">—</div>
+              <div class="locked-sub" id="wsClientVillage"></div>
+            </div>
+            <button type="button" class="locked-pill locked-pill--phone" id="wsClientPhoneBtn">
+              <span class="phone-icon" aria-hidden="true">📞</span>
+              <span id="wsClientPhone">No phone</span>
+            </button>
+          </div>
+
+          <!-- Folder-Style Add | Ledger Switcher -->
+          <div class="folder-tabs" role="tablist">
+            <button type="button" class="folder-tab active" id="wsTabBtnAdd" role="tab" aria-selected="true">Add</button>
+            <button type="button" class="folder-tab" id="wsTabBtnLedger" role="tab" aria-selected="false">Ledger</button>
+          </div>
+
+          <!-- Workspace Sub-Tab 1: ADD -->
+          <div class="folder-pane active" id="ws-pane-add" role="tabpanel">
+            <form class="card entry-card entry-card--credit" id="formEntry" novalidate>
+
+              <!-- Credit vs Payment Mode Switcher -->
+              <div class="mode-switcher" role="group" aria-label="Entry type">
+                <button type="button" class="mode-btn mode-btn--credit active" id="btnModeCredit">+ Credit</button>
+                <button type="button" class="mode-btn mode-btn--payment" id="btnModePayment">− Payment</button>
+              </div>
+
+              <!-- Date Field -->
+              <div class="field-group field-group--compact">
+                <label class="field-label" for="entryDate">Date</label>
+                <input type="date" id="entryDate" class="input-lg input-date" required>
+              </div>
+
+              <!-- Amount Field (Pure Decimal Keypad) -->
+              <div class="field-group field-group--compact">
+                <div class="field-label-row">
+                  <label class="field-label" for="entryAmount" id="entryAmountLabel">Credit Amount (₹)</label>
+                  <button type="button" class="chip-shortcut hidden" id="btnFillFullBalance">Full ₹0</button>
+                </div>
+                <div class="rupee-input-wrap rupee-input-wrap--hero">
+                  <span class="rupee-prefix">₹</span>
+                  <input type="text" id="entryAmount" class="input-xl input-amount" inputmode="decimal" placeholder="0.00" autocomplete="off" required>
+                </div>
+                <div class="live-preview" id="entryLivePreview">Current Balance: ₹0.00</div>
+              </div>
+
+              <!-- Credit-Only Controls: Saved Vehicle Chips + 4-Box Plate + Old Book Tag -->
+              <div id="entryCreditFields">
+                <div class="saved-vehicles hidden" id="savedVehiclesWrap"></div>
+
+                <div class="field-group field-group--compact">
+                  <label class="field-label">Vehicle Number <span class="opt">(Optional)</span></label>
+                  <div class="plate-grid">
+                    <select id="vehState" class="plate-box plate-box--state" aria-label="State code"></select>
+                    <input type="text" id="vehRto" class="plate-box plate-box--rto" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="16" aria-label="RTO digits" autocomplete="off">
+                    <input type="text" id="vehSeries" class="plate-box plate-box--series" maxlength="3" placeholder="AA" autocapitalize="characters" aria-label="Series letters" autocomplete="off">
+                    <input type="text" id="vehNumber" class="plate-box plate-box--num" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0000" aria-label="Vehicle digits" autocomplete="off">
+                  </div>
+                </div>
+
+                <label class="check-chip" for="entryIsOpening">
+                  <input type="checkbox" id="entryIsOpening">
+                  <span>Tag as Old Book Balance</span>
+                </label>
+              </div>
+
+              <!-- Payment-Only Controls: 10 Colour-Coded Payment Modes -->
+              <div id="entryPaymentFields" class="hidden">
+                <div class="field-group field-group--compact">
+                  <label class="field-label">Payment Mode</label>
+                  <div class="pay-mode-grid" id="paymentModeGrid" role="radiogroup" aria-label="Payment mode"></div>
+                </div>
+              </div>
+
+              <!-- Optional Note -->
+              <div class="field-group field-group--compact">
+                <label class="field-label" for="entryNote">Note <span class="opt">(Optional)</span></label>
+                <input type="text" id="entryNote" class="input-lg" placeholder="Slip no., driver name, or remark..." autocomplete="off">
+              </div>
+
+              <div class="form-error hidden" id="entryError" role="alert"></div>
+
+              <button type="submit" class="btn btn--credit btn--lg btn--full" id="btnSaveEntry">OK · Save Credit</button>
+            </form>
+
+            <!-- Instant Verification Strip (Recently Logged for This Client) -->
+            <div class="card just-added-card hidden" id="justAddedSection">
+              <div class="feed-section-header">
+                <h3 class="section-heading">Latest Entries (Verify)</h3>
+                <span class="section-meta">Tap 🔒 to edit</span>
+              </div>
+              <div class="just-added-list" id="justAddedList"></div>
+            </div>
+          </div>
+
+          <!-- Workspace Sub-Tab 2: LEDGER (Editable Passbook Table) -->
+          <div class="folder-pane" id="ws-pane-ledger" role="tabpanel">
+            <div class="card ledger-card">
+              <div class="ledger-toolbar">
+                <span class="section-heading">Passbook Entries</span>
+                <button type="button" class="text-btn hidden" id="btnToggleVoided">Show Voided (0)</button>
+              </div>
+
+              <div class="ledger-table-wrap">
+                <table class="ledger-table">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th class="col-amt">Amount</th>
+                      <th>Details</th>
+                      <th class="col-act">Edit</th>
+                    </tr>
+                  </thead>
+                  <tbody id="wsLedgerTbody"></tbody>
+                </table>
+              </div>
+
+              <!-- Pending-First Cumulative Footer -->
+              <div class="ledger-footer">
+                <div class="ledger-footer-label" id="wsFooterLabel">PENDING BALANCE</div>
+                <div class="ledger-footer-hero" id="wsFooterPending">₹0.00</div>
+                <div class="ledger-footer-sub" id="wsFooterSub">Credit: ₹0.00 · Paid: ₹0.00</div>
+                <button type="button" class="writeoff-trigger hidden" id="btnWsWriteOff">Mark as Write-Off (180+ days)</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================
+           TAB 2: SEARCH (Strictly Read-Only Viewing)
+           ============================================================ -->
+      <section class="tab-panel" id="tab-search" aria-label="Search">
+
+        <!-- 2A. Two-Box Search List -->
+        <div class="subview active" id="search-view-list">
+          <div class="tab-page-header">
+            <h2 class="page-title">Search Customer</h2>
+            <span class="readonly-badge">View Only</span>
+          </div>
+
+          <div class="card search-box-card">
+            <div class="field-group field-group--compact">
+              <label class="field-label" for="tabSearchName">Name / Company / Transport</label>
+              <input type="search" id="tabSearchName" class="input-lg" placeholder="Search name, village, or vehicle no..." autocomplete="off">
+            </div>
+
+            <div class="or-divider"><span>or</span></div>
+
+            <div class="field-group field-group--compact">
+              <label class="field-label" for="tabSearchPhone">Phone No</label>
+              <input type="text" id="tabSearchPhone" class="input-lg input-mono" inputmode="numeric" pattern="[0-9]*" maxlength="12" placeholder="Search by phone digits..." autocomplete="off">
+            </div>
+          </div>
+
+          <div class="card results-card">
+            <div class="feed-section-header">
+              <h3 class="section-heading">Customers</h3>
+              <span class="section-meta" id="tabSearchCount"></span>
+            </div>
+            <div class="results-list" id="tabSearchResults"></div>
+          </div>
+        </div>
+
+        <!-- 2B. Strictly Read-Only Passbook View -->
+        <div class="subview" id="search-view-readonly">
+          <div class="subview-bar subview-bar--between">
+            <button type="button" class="back-btn" id="btnBackFromReadonly">← Back</button>
+            <span class="readonly-badge">View Only</span>
+            <button type="button" class="icon-pill-btn" id="btnRoPrint" aria-label="Print or Save PDF">🖨 Print</button>
+          </div>
+
+          <div class="locked-customer-bar">
+            <div class="locked-pill locked-pill--name">
+              <div class="locked-name" id="roClientName">—</div>
+              <div class="locked-sub" id="roClientVillage"></div>
+            </div>
+            <button type="button" class="locked-pill locked-pill--phone" id="roClientPhoneBtn">
+              <span class="phone-icon" aria-hidden="true">📞</span>
+              <span id="roClientPhone">No phone</span>
+            </button>
+          </div>
+
+          <div class="card ledger-card">
+            <div class="ledger-table-wrap">
+              <table class="ledger-table ledger-table--ro">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th class="col-amt">Amount</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody id="roLedgerTbody"></tbody>
+              </table>
+            </div>
+
+            <div class="ledger-footer">
+              <div class="ledger-footer-label" id="roFooterLabel">PENDING BALANCE</div>
+              <div class="ledger-footer-hero" id="roFooterPending">₹0.00</div>
+              <div class="ledger-footer-sub" id="roFooterSub">Credit: ₹0.00 · Paid: ₹0.00</div>
+            </div>
+          </div>
+
+          <button type="button" class="btn btn--primary btn--lg btn--full ro-edit-btn" id="btnRoJumpEdit">
+            Edit / Add Entry in Credit Line →
+          </button>
+        </div>
+      </section>
+
+      <!-- ============================================================
+           TAB 3: PENDING (Strict Descending Order + Colour Duration)
+           ============================================================ -->
+      <section class="tab-panel" id="tab-pending" aria-label="Pending">
+        <div class="tab-page-header">
+          <h2 class="page-title">Pending Receivables</h2>
+          <span class="count-pill" id="pendingCountBadge">0 clients</span>
+        </div>
+        <div class="pending-legend">
+          <span class="legend-item"><i class="dot dot--green"></i>0–15d</span>
+          <span class="legend-item"><i class="dot dot--amber"></i>16–30d</span>
+          <span class="legend-item"><i class="dot dot--red"></i>31+d</span>
+          <span class="legend-sort">Highest ₹ first</span>
+        </div>
+        <div class="pending-list" id="pendingListContainer"></div>
+      </section>
+
+      <!-- ============================================================
+           TAB 4: SUMMARY (Pictorial Bird's-Eye Dashboard)
+           ============================================================ -->
+      <section class="tab-panel" id="tab-summary" aria-label="Summary">
+        <div class="tab-page-header">
+          <h2 class="page-title">Summary</h2>
+          <span class="count-pill" id="sumTotalClientsBadge">0 registered</span>
+        </div>
+
+        <!-- Hero Cumulative Pending Card -->
+        <div class="summary-hero">
+          <div class="summary-hero-label">TOTAL CUMULATIVE PENDING</div>
+          <div class="summary-hero-amount" id="sumGrandPending">₹0.00</div>
+          <div class="summary-hero-meta" id="sumPendingClients">Across 0 pending clients</div>
+          <div class="summary-advance-pill hidden" id="sumAdvanceNote"></div>
+        </div>
+
+        <!-- Two Soft-Tinted Metric Cards -->
+        <div class="summary-grid-2">
+          <div class="metric-card metric-card--credit">
+            <div class="metric-label">TOTAL CREDIT EXTENDED</div>
+            <div class="metric-value" id="sumGrandCredit">₹0.00</div>
+            <div class="metric-sub" id="sumCreditClients">From 0 clients</div>
+          </div>
+          <div class="metric-card metric-card--paid">
+            <div class="metric-label">TOTAL RECEIVED</div>
+            <div class="metric-value" id="sumGrandPaid">₹0.00</div>
+            <div class="metric-sub" id="sumPaidClients">From 0 clients</div>
+          </div>
+        </div>
+
+        <!-- Pure CSS Pictorial Recovery Bar -->
+        <div class="card summary-card">
+          <div class="recovery-header">
+            <span class="section-heading">Collection Progress</span>
+            <span class="recovery-pct" id="sumRecoveryPct">0% collected</span>
+          </div>
+          <div class="recovery-bar-track" aria-hidden="true">
+            <div class="recovery-bar-fill" id="sumBarPaid" style="width: 0%;"></div>
+          </div>
+          <div class="recovery-legend">
+            <span><i class="dot dot--green"></i> Received</span>
+            <span><i class="dot dot--red"></i> Pending</span>
+          </div>
+        </div>
+
+        <!-- Pictorial Aging Risk Breakdown -->
+        <div class="card summary-card">
+          <div class="feed-section-header">
+            <h3 class="section-heading">Pending Duration Breakdown</h3>
+            <span class="section-meta">Days since last payment</span>
+          </div>
+          <div class="zone-grid">
+            <div class="zone-card zone-card--green">
+              <div class="zone-title">0–15 Days</div>
+              <div class="zone-amount" id="sumZoneGreenAmt">₹0</div>
+              <div class="zone-count" id="sumZoneGreenCnt">0 clients</div>
+            </div>
+            <div class="zone-card zone-card--amber">
+              <div class="zone-title">16–30 Days</div>
+              <div class="zone-amount" id="sumZoneAmberAmt">₹0</div>
+              <div class="zone-count" id="sumZoneAmberCnt">0 clients</div>
+            </div>
+            <div class="zone-card zone-card--red">
+              <div class="zone-title">31+ Days</div>
+              <div class="zone-amount" id="sumZoneRedAmt">₹0</div>
+              <div class="zone-count" id="sumZoneRedCnt">0 clients</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quiet Write-Off Card (Hidden unless Write-Off > ₹0) -->
+        <div class="card writeoff-summary-card hidden" id="sumWriteOffCard">
+          <div>
+            <div class="metric-label">WRITTEN OFF (UNRECOVERABLE)</div>
+            <div class="writeoff-summary-sub" id="sumWriteOffClients">0 clients</div>
+          </div>
+          <div class="writeoff-summary-val" id="sumWriteOffAmt">₹0.00</div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== FIXED 4-TAB BOTTOM BAR ==================== -->
+    <nav class="bottom-nav" aria-label="Main navigation">
+      <button type="button" class="nav-btn active" data-tab="add" id="navAdd">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"></circle>
+            <line x1="12" y1="8" x2="12" y2="16"></line>
+            <line x1="8" y1="12" x2="16" y2="12"></line>
+          </svg>
+        </span>
+        <span class="nav-label">Add</span>
+      </button>
+
+      <button type="button" class="nav-btn" data-tab="search" id="navSearch">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7"></circle>
+            <line x1="20" y1="20" x2="16.65" y2="16.65"></line>
+          </svg>
+        </span>
+        <span class="nav-label">Search</span>
+      </button>
+
+      <button type="button" class="nav-btn" data-tab="pending" id="navPending">
+        <span class="nav-icon nav-icon--rupee" aria-hidden="true">−₹</span>
+        <span class="nav-badge hidden" id="navPendingBadge">0</span>
+        <span class="nav-label">Pending</span>
+      </button>
+
+      <button type="button" class="nav-btn" data-tab="summary" id="navSummary">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="3" width="16" height="18" rx="2"></rect>
+            <line x1="8" y1="8" x2="16" y2="8"></line>
+            <line x1="8" y1="12" x2="16" y2="12"></line>
+            <line x1="8" y1="16" x2="13" y2="16"></line>
+          </svg>
+        </span>
+        <span class="nav-label">Summary</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ================================================================
+       MODALS & ACTION SHEETS
+       ================================================================ -->
+
+  <!-- 1. Pending Client Tap Action Sheet (View Ledger / Call / 180d Write-Off) -->
+  <div class="modal-backdrop hidden" id="modalPendingAction" role="dialog" aria-modal="true" aria-labelledby="paClientName">
+    <div class="sheet-card">
+      <div class="sheet-handle"></div>
+      <div class="sheet-client-name" id="paClientName">—</div>
+      <div class="sheet-client-meta" id="paClientMeta"></div>
+      <div class="sheet-actions">
+        <button type="button" class="btn btn--primary btn--lg btn--full" id="btnPaViewLedger">📖 View Ledger</button>
+        <button type="button" class="btn btn--emerald btn--lg btn--full" id="btnPaCall">📞 Call Customer</button>
+        <button type="button" class="btn btn--danger-outline btn--full hidden" id="btnPaWriteOff">Mark as Write-Off (180+ days)</button>
+        <button type="button" class="btn btn--ghost btn--full" id="btnPaClose">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Pending Read-Only Passbook Overlay (Preserves Pending Scroll Position) -->
+  <div class="modal-backdrop modal-backdrop--full hidden" id="modalPendingLedger" role="dialog" aria-modal="true">
+    <div class="modal-card modal-card--tall">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title" id="plClientName">—</h3>
+          <div class="modal-sub" id="plClientSub"></div>
+        </div>
+        <div class="modal-header-actions">
+          <button type="button" class="icon-pill-btn" id="btnPlPrint" aria-label="Print">🖨</button>
+          <button type="button" class="icon-pill-btn" id="btnPlClose" aria-label="Close">✕</button>
+        </div>
+      </div>
+
+      <div class="modal-body modal-body--scroll">
+        <table class="ledger-table ledger-table--ro">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th class="col-amt">Amount</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody id="plLedgerTbody"></tbody>
+        </table>
+      </div>
+
+      <div class="modal-footer-stack">
+        <div class="ledger-footer ledger-footer--compact">
+          <div class="ledger-footer-label">PENDING BALANCE</div>
+          <div class="ledger-footer-hero" id="plFooterPending">₹0.00</div>
+          <div class="ledger-footer-sub" id="plFooterSub"></div>
+        </div>
+        <div class="modal-btn-row">
+          <button type="button" class="btn btn--emerald btn--full" id="btnPlCall">📞 Call</button>
+          <button type="button" class="btn btn--ghost btn--full" id="btnPlBack">Back to Pending</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Entry Confirmation Modal (With Soft Duplicate / Overpayment Warnings) -->
+  <div class="modal-backdrop hidden" id="modalConfirmEntry" role="dialog" aria-modal="true" aria-labelledby="ceTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 class="modal-title" id="ceTitle">Confirm Entry</h3>
+        <button type="button" class="icon-pill-btn" id="btnCeClose" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="warning-box hidden" id="ceWarningBox"></div>
+        <div class="confirm-summary" id="ceSummaryBody"></div>
+      </div>
+      <div class="modal-btn-row">
+        <button type="button" class="btn btn--ghost btn--full" id="btnCeCancel">Cancel</button>
+        <button type="button" class="btn btn--primary btn--full" id="btnCeConfirm">Confirm &amp; Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Entry Detail & Forceful Unlock-to-Edit / Void Modal -->
+  <div class="modal-backdrop hidden" id="modalEntryDetail" role="dialog" aria-modal="true" aria-labelledby="edTitle">
+    <div class="modal-card modal-card--scroll">
+      <div class="modal-header">
+        <h3 class="modal-title" id="edTitle">Entry Details (Locked)</h3>
+        <button type="button" class="icon-pill-btn" id="btnEdClose" aria-label="Close">✕</button>
+      </div>
+
+      <!-- Locked Read-Only Stage -->
+      <div class="modal-body" id="edLockedView">
+        <div class="confirm-summary" id="edReadonlySummary"></div>
+        <div class="force-lock-note">Past entries are locked to prevent accidental edits.</div>
+        <div class="sheet-actions">
+          <button type="button" class="btn btn--primary btn--full" id="btnEdRequestUnlock">🔓 Unlock &amp; Edit Entry</button>
+          <button type="button" class="btn btn--danger-outline btn--full" id="btnEdRequestVoid">Void This Entry</button>
+        </div>
+      </div>
+
+      <!-- Unlocked Edit Stage -->
+      <form class="modal-body hidden" id="edEditForm" novalidate>
+        <div class="field-group field-group--compact">
+          <label class="field-label" for="edType">Entry Type</label>
+          <select id="edType" class="input-lg">
+            <option value="CREDIT">+ Fuel Credit</option>
+            <option value="PAYMENT">− Payment Received</option>
+            <option value="OPENING">Old Book Balance (Opening)</option>
+          </select>
+        </div>
+
+        <div class="field-group field-group--compact">
+          <label class="field-label" for="edDate">Date</label>
+          <input type="date" id="edDate" class="input-lg input-date" required>
+        </div>
+
+        <div class="field-group field-group--compact">
+          <label class="field-label" for="edAmount">Amount (₹)</label>
+          <div class="rupee-input-wrap">
+            <span class="rupee-prefix">₹</span>
+            <input type="text" id="edAmount" class="input-lg input-amount" inputmode="decimal" required>
+          </div>
+        </div>
+
+        <div class="field-group field-group--compact" id="edVehicleGroup">
+          <label class="field-label">Vehicle Number</label>
+          <div class="plate-grid">
+            <select id="edVehState" class="plate-box plate-box--state"></select>
+            <input type="text" id="edVehRto" class="plate-box plate-box--rto" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="16">
+            <input type="text" id="edVehSeries" class="plate-box plate-box--series" maxlength="3" placeholder="AA" autocapitalize="characters">
+            <input type="text" id="edVehNumber" class="plate-box plate-box--num" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0000">
+          </div>
+        </div>
+
+        <div class="field-group field-group--compact hidden" id="edPayModeGroup">
+          <label class="field-label" for="edPayMode">Payment Mode</label>
+          <select id="edPayMode" class="input-lg"></select>
+        </div>
+
+        <div class="field-group field-group--compact">
+          <label class="field-label" for="edNote">Note</label>
+          <input type="text" id="edNote" class="input-lg" autocomplete="off">
+        </div>
+
+        <div class="form-error hidden" id="edError" role="alert"></div>
+
+        <div class="modal-btn-row">
+          <button type="button" class="btn btn--ghost btn--full" id="btnEdCancelEdit">Cancel</button>
+          <button type="submit" class="btn btn--primary btn--full" id="btnEdSaveEdit">Save Changes</button>
+        </div>
+      </form>
+
+      <!-- Void Confirmation Stage -->
+      <div class="modal-body hidden" id="edVoidView">
+        <div class="warning-box">
+          Voiding removes this entry from active totals and marks it <strong>VOID</strong> in Google Sheets for clean two-phone sync.
+        </div>
+        <div class="field-group field-group--compact">
+          <label class="field-label" for="edVoidReason">Reason <span class="opt">(Optional)</span></label>
+          <input type="text" id="edVoidReason" class="input-lg" placeholder="e.g. Duplicate entry, wrong client" autocomplete="off">
+        </div>
+        <div class="modal-btn-row">
+          <button type="button" class="btn btn--ghost btn--full" id="btnEdCancelVoid">Back</button>
+          <button type="button" class="btn btn--credit btn--full" id="btnEdConfirmVoid">Confirm Void</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. Forceful Edit Customer Profile Modal -->
+  <div class="modal-backdrop hidden" id="modalEditClient" role="dialog" aria-modal="true" aria-labelledby="ecTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 class="modal-title" id="ecTitle">Customer Details (Locked)</h3>
+        <button type="button" class="icon-pill-btn" id="btnEcClose" aria-label="Close">✕</button>
+      </div>
+
+      <div class="modal-body" id="ecLockedView">
+        <div class="confirm-summary" id="ecSummary"></div>
+        <div class="force-lock-note">Customer name &amp; phone are permanently locked. Unlock only if you need to correct them.</div>
+        <button type="button" class="btn btn--primary btn--full" id="btnEcUnlock">🔓 Unlock &amp; Edit Info</button>
+      </div>
+
+      <form class="modal-body hidden" id="ecForm" novalidate>
+        <div class="field-group field-group--compact">
+          <label class="field-label" for="ecName">Name / Company / Transport <span class="req">*</span></label>
+          <input type="text" id="ecName" class="input-lg" required autocomplete="off">
+        </div>
+        <div class="field-group field-group--compact">
+          <label class="field-label" for="ecPhone">Phone No</label>
+          <input type="text" id="ecPhone" class="input-lg input-mono" inputmode="numeric" pattern="[0-9]*" maxlength="12" autocomplete="off">
+        </div>
+        <div class="field-group field-group--compact">
+          <label class="field-label" for="ecVillage">Village</label>
+          <input type="text" id="ecVillage" class="input-lg" autocomplete="off">
+        </div>
+        <div class="field-group field-group--compact">
+          <label class="field-label" for="ecNote">Note</label>
+          <input type="text" id="ecNote" class="input-lg" autocomplete="off">
+        </div>
+        <div class="form-error hidden" id="ecError" role="alert"></div>
+        <div class="modal-btn-row">
+          <button type="button" class="btn btn--ghost btn--full" id="btnEcCancel">Cancel</button>
+          <button type="submit" class="btn btn--primary btn--full">Save Info</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 6. Write-Off Double Confirmation Modal (180+ Days Only) -->
+  <div class="modal-backdrop hidden" id="modalWriteOff" role="dialog" aria-modal="true" aria-labelledby="woTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 class="modal-title" id="woTitle">Write Off Unrecoverable Debt</h3>
+        <button type="button" class="icon-pill-btn" id="btnWoClose" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="warning-box" id="woWarningText"></div>
+        <div class="field-group field-group--compact">
+          <label class="field-label" for="woReason">Reason</label>
+          <input type="text" id="woReason" class="input-lg" placeholder="e.g. Unrecoverable after 6 months" autocomplete="off">
+        </div>
+        <label class="check-chip check-chip--danger" for="woAck">
+          <input type="checkbox" id="woAck">
+          <span>I confirm this will clear Pending to ₹0 without adding to Cash/Bank Received.</span>
+        </label>
+        <div class="form-error hidden" id="woError" role="alert"></div>
+        <div class="modal-btn-row">
+          <button type="button" class="btn btn--ghost btn--full" id="btnWoCancel">Cancel</button>
+          <button type="button" class="btn btn--credit btn--full" id="btnWoConfirm">Confirm Write-Off</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. Settings & Google Sheets Sync Modal -->
+  <div class="modal-backdrop hidden" id="modalSettings" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+    <div class="modal-card modal-card--scroll">
+      <div class="modal-header">
+        <h3 class="modal-title" id="setTitle">Settings &amp; Cloud Sync</h3>
+        <button type="button" class="icon-pill-btn" id="btnSetClose" aria-label="Close">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="sync-status-box">
+          <div class="sync-stat-row">
+            <span>Status</span>
+            <strong id="setSyncState">Not Connected</strong>
+          </div>
+          <div class="sync-stat-row">
+            <span>Last Synced</span>
+            <strong id="setLastSync">Never</strong>
+          </div>
+          <div class="sync-stat-row">
+            <span>Local Data</span>
+            <strong id="setLocalStats">0 Clients · 0 Entries</strong>
+          </div>
+        </div>
+
+        <div class="field-group field-group--compact">
+          <label class="field-label" for="setClientId">Google OAuth Client ID</label>
+          <input type="text" id="setClientId" class="input-md input-mono" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off">
+        </div>
+
+        <div class="field-group field-group--compact">
+          <label class="field-label" for="setSheetUrl">Google Sheet Link or ID</label>
+          <input type="text" id="setSheetUrl" class="input-md input-mono" placeholder="Paste full Google Sheets URL or Sheet ID" autocomplete="off">
+          <div class="field-hint" id="setSheetHint">Uses two clean tabs: Clients &amp; Ledger</div>
+        </div>
+
+        <div class="form-error hidden" id="setError" role="alert"></div>
+
+        <div class="sheet-actions">
+          <button type="button" class="btn btn--primary btn--full" id="btnSetSaveAndSync">Save &amp; Sign In / Sync</button>
+          <div class="modal-btn-row">
+            <button type="button" class="btn btn--secondary btn--full" id="btnSetRefresh">Refresh from Drive</button>
+            <button type="button" class="btn btn--secondary btn--full" id="btnSetPush">Push to Drive</button>
+          </div>
+          <button type="button" class="btn btn--emerald btn--full hidden" id="btnInstallPwa">📲 Install Credit Ledger on Phone</button>
+          <button type="button" class="btn btn--ghost btn--full" id="btnSetSignOut">Sign Out</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Feedback -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Clean A4 Print Area (Hidden on Screen, Visible Only on Print/Save PDF) -->
+  <div id="printArea" class="print-only" aria-hidden="true"></div>
+
+  <script src="./credit-engine.js"></script>
+  <script src="./storage.js"></script>
+  <script src="./sheets-sync.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
